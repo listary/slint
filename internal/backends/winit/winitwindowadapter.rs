@@ -1388,6 +1388,16 @@ impl WinitWindowAdapter {
                     key_code
                 };
 
+                // LISTARY PATCH (ime-modifier-key): some input methods hand a modifier key's
+                // press or release to the window as VK_PROCESSKEY, which winit reports as
+                // `NamedKey::Process` and which has no Slint text, so the event was dropped. A lost
+                // Shift release left Slint's own modifier state holding Shift down, and every
+                // later key carried it. The scan code still names the modifier, so report it as
+                // that modifier. Only the key's identity changes: the event, its state and its
+                // location are the input method's.
+                #[cfg(target_os = "windows")]
+                let key_code = ime_processed_modifier(&event).unwrap_or(key_code);
+
                 fn to_slint_key(event: &winit::event::KeyEvent, key_code: &Key) -> SharedString {
                     macro_rules! winit_key_to_char {
                         ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($_qt:ident)|* # $($winit:ident $(($pos:ident))?)|* # $($_xkb:ident)|* )? ;)*) => {
@@ -2594,4 +2604,26 @@ fn canvas_has_explicit_size_set(canvas: &web_sys::HtmlCanvasElement) -> bool {
 
     computed_style.get_property_value("width").ok().as_deref() != Some("auto")
         || computed_style.get_property_value("height").ok().as_deref() != Some("auto")
+}
+
+/// LISTARY PATCH (ime-modifier-key): the modifier a `VK_PROCESSKEY` key event stands for, read off
+/// its scan code. `None` for any other event, including every `VK_PROCESSKEY` on a key that is not
+/// a modifier: those belong to the composition and keep being dropped.
+#[cfg(target_os = "windows")]
+fn ime_processed_modifier(event: &winit::event::KeyEvent) -> Option<winit::keyboard::Key> {
+    use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+    if event.logical_key != Key::Named(NamedKey::Process) {
+        return None;
+    }
+    let PhysicalKey::Code(code) = event.physical_key else {
+        return None;
+    };
+    let modifier = match code {
+        KeyCode::ShiftLeft | KeyCode::ShiftRight => NamedKey::Shift,
+        KeyCode::ControlLeft | KeyCode::ControlRight => NamedKey::Control,
+        KeyCode::AltLeft | KeyCode::AltRight => NamedKey::Alt,
+        KeyCode::SuperLeft | KeyCode::SuperRight => NamedKey::Super,
+        _ => return None,
+    };
+    Some(Key::Named(modifier))
 }

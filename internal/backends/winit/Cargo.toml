@@ -187,3 +187,7 @@ harness = false
 [[test]]
 name = "atomic_window_off_taskbar"
 harness = false
+
+[[test]]
+name = "ime_processed_modifier"
+harness = false
