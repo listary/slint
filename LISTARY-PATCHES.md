@@ -799,9 +799,9 @@ Ctrl+Shift+V、AltGr、真 Ctrl+Alt+V、Ctrl+Win+V、带 Alt 或 Ctrl+Alt 的 Sh
 - Slint 的修饰键状态是 core 按收到的修饰键按下、抬起自己记的，丢了抬起，Shift 就一直算按着，之后每个键都带 Shift。
 
 **修法**（`winitwindowadapter.rs` 的 `KeyboardInput` 分支和 `ime_processed_modifier`，`LISTARY PATCH (ime-modifier-key)`）：
-只在 Windows 上，按键的逻辑键是 `NamedKey::Process`、物理键（扫描码）是左右 Shift、Ctrl、Alt 或 Win 时，
+只在 Windows 上，按键的逻辑键是 `NamedKey::Process`、物理键（扫描码）是左右 Shift 或 Ctrl 时，
 把逻辑键换成那个修饰键，再照常转成 Slint 的按键事件。按下和抬起都这样换，按下、抬起的状态和左右位置不变。
-不是修饰键的 `VK_PROCESSKEY`（输入法组字时的字母键等）照旧丢掉。只改 Slint 怎么认这个键，不吞、不改输入法的按键。
+别的键上的 `VK_PROCESSKEY`（输入法组字时的字母键等）照旧丢掉。Alt、Win 不转：AltGr 布局上 winit 把右 Alt 报成 `AltGraph`，只有 winit 的布局表知道，Slint 又把 AltGr 和 Alt 分开记，这里猜错会留下其中一个按着；输入法切换用的是 Shift 和 Ctrl。只改 Slint 怎么认这个键，不吞、不改输入法的按键。
 
 **为什么不在应用侧改**：应用里认修饰键的是 `.slint` 里的 `event.modifiers`，它来自 core 记的状态；
 应用侧要绕开，得在每扇窗、每处按键判断里改读系统按键状态，而启动器、文件搜索窗口、两种搜索条和设置窗都走这里。
