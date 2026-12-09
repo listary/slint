@@ -2608,11 +2608,11 @@ fn canvas_has_explicit_size_set(canvas: &web_sys::HtmlCanvasElement) -> bool {
 
 /// LISTARY PATCH (ime-modifier-key): the modifier a `VK_PROCESSKEY` key event stands for, read off
 /// its scan code. `None` for any other event, including every `VK_PROCESSKEY` on a key that is not
-/// Shift or Control: those belong to the composition and keep being dropped.
+/// Shift, Control or Windows: those belong to the composition and keep being dropped.
 ///
-/// Shift and Control only. Input methods switch on these two. Alt is left out on purpose: on a
-/// layout with AltGr winit reports the right Alt as `AltGraph`, which only winit's layout table
-/// knows, and Slint keeps AltGr and Alt apart, so guessing here could leave one of them held.
+/// Alt is left out on purpose: on a layout with AltGr winit reports the right Alt as `AltGraph`,
+/// which only winit's layout table knows, and Slint keeps AltGr and Alt apart, so guessing here
+/// could leave one of them held.
 #[cfg(target_os = "windows")]
 fn ime_processed_modifier(event: &winit::event::KeyEvent) -> Option<winit::keyboard::Key> {
     use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
@@ -2625,6 +2625,7 @@ fn ime_processed_modifier(event: &winit::event::KeyEvent) -> Option<winit::keybo
     let modifier = match code {
         KeyCode::ShiftLeft | KeyCode::ShiftRight => NamedKey::Shift,
         KeyCode::ControlLeft | KeyCode::ControlRight => NamedKey::Control,
+        KeyCode::SuperLeft | KeyCode::SuperRight => NamedKey::Super,
         _ => return None,
     };
     Some(Key::Named(modifier))

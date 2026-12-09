@@ -31,6 +31,7 @@ fn main() {
     const SCAN_LEFT_SHIFT: isize = 0x2A;
     const SCAN_RIGHT_SHIFT: isize = 0x36;
     const SCAN_LEFT_CONTROL: isize = 0x1D;
+    const SCAN_LEFT_ALT: isize = 0x38;
     const SCAN_DOWN: isize = 0x50;
     const EXTENDED: isize = 1 << 24;
 
@@ -54,12 +55,14 @@ fn main() {
             in-out property <int> down-presses;
             in-out property <bool> down-shift;
             in-out property <bool> down-control;
+            in-out property <bool> down-alt;
             fs := FocusScope {
                 key-pressed(event) => {
                     if (event.text == Key.DownArrow) {
                         root.down-presses += 1;
                         root.down-shift = event.modifiers.shift;
                         root.down-control = event.modifiers.control;
+                        root.down-alt = event.modifiers.alt;
                     }
                     accept
                 }
@@ -84,9 +87,11 @@ fn main() {
     struct Case {
         name: &'static str,
         messages: Vec<(u32, usize, isize)>,
-        shift: bool,
-        control: bool,
+        /// Shift, Control and Alt on the Down that follows.
+        modifiers: (bool, bool, bool),
     }
+    const NONE: (bool, bool, bool) = (false, false, false);
+    const SHIFT: (bool, bool, bool) = (true, false, false);
     let down = [
         (WM_KEYDOWN, VK_DOWN, key_lparam(SCAN_DOWN, false) | EXTENDED),
         (WM_KEYUP, VK_DOWN, key_lparam(SCAN_DOWN, true) | EXTENDED),
@@ -101,50 +106,48 @@ fn main() {
     };
     let mut held_shift = vec![(WM_KEYDOWN, VK_PROCESSKEY, key_lparam(SCAN_LEFT_SHIFT, false))];
     held_shift.extend(down);
+    let mut held_alt = vec![(WM_KEYDOWN, VK_PROCESSKEY, key_lparam(SCAN_LEFT_ALT, false))];
+    held_alt.extend(down);
     let cases = vec![
         Case {
             name: "a Shift released as VK_SHIFT",
             messages: tap(VK_SHIFT, VK_SHIFT, SCAN_LEFT_SHIFT),
-            shift: false,
-            control: false,
+            modifiers: NONE,
         },
         // The case that was reported.
         Case {
             name: "a left Shift released as VK_PROCESSKEY",
             messages: tap(VK_SHIFT, VK_PROCESSKEY, SCAN_LEFT_SHIFT),
-            shift: false,
-            control: false,
+            modifiers: NONE,
         },
         Case {
             name: "a right Shift released as VK_PROCESSKEY",
             messages: tap(VK_SHIFT, VK_PROCESSKEY, SCAN_RIGHT_SHIFT),
-            shift: false,
-            control: false,
+            modifiers: NONE,
         },
         Case {
             name: "a Control released as VK_PROCESSKEY",
             messages: tap(VK_CONTROL, VK_PROCESSKEY, SCAN_LEFT_CONTROL),
-            shift: false,
-            control: false,
+            modifiers: NONE,
         },
         Case {
             name: "a Shift pressed as VK_PROCESSKEY and still held",
             messages: held_shift,
-            shift: true,
-            control: false,
+            modifiers: SHIFT,
         },
         Case {
             name: "the held Shift released as VK_SHIFT",
             messages: tap(VK_SHIFT, VK_SHIFT, SCAN_LEFT_SHIFT),
-            shift: false,
-            control: false,
+            modifiers: NONE,
         },
+        // Alt is not read from VK_PROCESSKEY: on a layout with AltGr the right Alt is AltGraph,
+        // which the backend cannot tell from here. The press is dropped as before.
+        Case { name: "an Alt pressed as VK_PROCESSKEY", messages: held_alt, modifiers: NONE },
         // A VK_PROCESSKEY on a letter belongs to the composition and changes no modifier.
         Case {
             name: "the A key pressed and released as VK_PROCESSKEY",
             messages: tap(VK_PROCESSKEY, VK_PROCESSKEY, 0x1E),
-            shift: false,
-            control: false,
+            modifiers: NONE,
         },
     ];
 
@@ -160,9 +163,12 @@ fn main() {
         slint::Timer::single_shot(Duration::from_millis(50), move || {
             let window = app.upgrade().unwrap();
             assert_eq!(window.get_down_presses(), before + 1, "{}: Down did not arrive", case.name);
-            let got = (window.get_down_shift(), window.get_down_control());
-            println!("{}: Down carried shift {}, control {}", case.name, got.0, got.1);
-            assert_eq!(got, (case.shift, case.control), "{}: wrong modifiers on Down", case.name);
+            let got = (window.get_down_shift(), window.get_down_control(), window.get_down_alt());
+            println!(
+                "{}: Down carried shift {}, control {}, alt {}",
+                case.name, got.0, got.1, got.2
+            );
+            assert_eq!(got, case.modifiers, "{}: wrong modifiers on Down", case.name);
             run(app, hwnd, cases);
         });
     }
