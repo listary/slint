@@ -785,3 +785,33 @@ Ctrl+Shift+V、AltGr、真 Ctrl+Alt+V、Ctrl+Win+V、带 Alt 或 Ctrl+Alt 的 Sh
 
 **升级**:上游没有这个字段(物理键的讨论见 slint-ui/slint#4221、#12570)。上游给出等价的键身份以后,
 把 `.slint` 和 Rust 里对 `windows-virtual-key` 的引用迁过去,再去掉这处分叉;在那之前随版本挑过去。
+
+## 十二、输入法交成 `VK_PROCESSKEY` 的修饰键（`ime-modifier-key`）
+
+**现象**：用花儿五笔在 Listary 的启动器里按 Shift 切中英，再打字，之后启动器一直当 Shift 按着：
+↓ 不移动选中行，↑ 把搜索框里的字全选中，回车没反应。按住 Shift 再按一个键、再松开，才恢复。
+微软拼音、微软五笔、搜狗没有这个问题。
+
+**成因**：
+- 花儿五笔切中英时，窗口收到的 Shift 按下是 `VK_SHIFT`，抬起却是 `VK_PROCESSKEY`（0xE5），扫描码仍是 Shift 的 0x2A。
+  Windows 自己的按键状态（`GetKeyState`）里 Shift 已经抬起，普通编辑框不受影响。
+- winit 把这次抬起报成 `NamedKey::Process`，Slint 没有对应的按键文字，后端把它丢掉了。
+- Slint 的修饰键状态是 core 按收到的修饰键按下、抬起自己记的，丢了抬起，Shift 就一直算按着，之后每个键都带 Shift。
+
+**修法**（`winitwindowadapter.rs` 的 `KeyboardInput` 分支和 `ime_processed_modifier`，`LISTARY PATCH (ime-modifier-key)`）：
+只在 Windows 上，按键的逻辑键是 `NamedKey::Process`、物理键（扫描码）是左右 Shift、Ctrl 或 Win 时，
+把逻辑键换成那个修饰键，再照常转成 Slint 的按键事件。按下和抬起都这样换，按下、抬起的状态和左右位置不变。
+别的键上的 `VK_PROCESSKEY`（输入法组字时的字母键等）照旧丢掉。Alt 不转：AltGr 布局上 winit 把右 Alt 报成 `AltGraph`，只有 winit 的布局表知道，Slint 又把 AltGr 和 Alt 分开记，这里猜错会留下其中一个按着。只改 Slint 怎么认这个键，不吞、不改输入法的按键。
+
+**为什么不在应用侧改**：应用里认修饰键的是 `.slint` 里的 `event.modifiers`，它来自 core 记的状态；
+应用侧要绕开，得在每扇窗、每处按键判断里改读系统按键状态，而启动器、文件搜索窗口、两种搜索条和设置窗都走这里。
+后端里改一处，所有窗口一起好。只看 winit 的 `ModifiersChanged`（来自 `GetKeyState`）去同步也能修，
+但它要把 core 的修饰键状态和 winit 的对齐，还会碰到 AltGr 那套判断，范围大得多。
+
+**测试**：`internal/backends/winit/tests/ime_processed_modifier.rs`（Windows，开一个不抢前台的小窗）：
+`cargo test -p i-slint-backend-winit --features renderer-software --test ime_processed_modifier`。
+直接给窗口发按键消息，每种情况之后按一次 ↓，读 Slint 给 ↓ 的修饰键：普通的 Shift 抬起；
+左、右 Shift 和 Ctrl 以 `VK_PROCESSKEY` 抬起（修前 ↓ 带着 Shift 或 Ctrl）；Shift 以 `VK_PROCESSKEY` 按下、还按着时 ↓ 带 Shift；
+Alt 以 `VK_PROCESSKEY` 按下照旧丢掉；字母键以 `VK_PROCESSKEY` 按下、抬起不影响修饰键。
+
+**升级**：上游若在后端里认出这种键（或改成按系统按键状态给修饰键），就去掉这处。
